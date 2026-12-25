@@ -19,11 +19,12 @@ M.names = {
   back = "rbf_back",
   status = "rbf_status",
   results = "rbf_results",
+  show_more = "rbf_show_more",
   help = "rbf_help"
 }
 M.shortcut_name = "rbf-shortcut"
 
-local MAX_RESULTS = 30
+local RESULTS_PAGE_SIZE = 50
 local MIN_QUERY_LENGTH = 2
 
 local function get_frame(player)
@@ -33,9 +34,10 @@ end
 local function get_results_model(player)
   local player_state = state.get_player_state(player.index)
   local entries = player_state.index.entries
+  local limit = player_state.ui.result_limit or RESULTS_PAGE_SIZE
 
   if player_state.ui.mode == "browse" and player_state.ui.browse_path_key then
-    return search.children(entries, player_state.ui.browse_path_key, MAX_RESULTS)
+    return search.children(entries, player_state.ui.browse_path_key, limit)
   end
 
   if #util.normalize(player_state.ui.query) < MIN_QUERY_LENGTH then
@@ -45,7 +47,7 @@ local function get_results_model(player)
     }
   end
 
-  return search.query(entries, player_state.ui.query, MAX_RESULTS)
+  return search.query(entries, player_state.ui.query, limit)
 end
 
 local function status_state_text(index_state)
@@ -167,6 +169,12 @@ local function add_result_row(scroll_pane, player_state, entry)
   else
     add_compact_row(scroll_pane, player_state, entry)
   end
+end
+
+function M.show_more(player)
+  local ui_state = state.get_player_state(player.index).ui
+  ui_state.result_limit = (ui_state.result_limit or RESULTS_PAGE_SIZE) + RESULTS_PAGE_SIZE
+  M.refresh(player)
 end
 
 function M.sync_shortcut(player)
@@ -402,6 +410,15 @@ function M.refresh(player)
     end
 
     add_result_row(scroll_pane, player_state, entry)
+  end
+
+  local hidden = model.total_matches - #model.matches
+  if hidden > 0 then
+    scroll_pane.add({
+      type = "button",
+      name = M.names.show_more,
+      caption = {"rbf.show-more", tostring(hidden)}
+    })
   end
 end
 

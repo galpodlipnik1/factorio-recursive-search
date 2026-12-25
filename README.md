@@ -10,8 +10,9 @@ A [Factorio](https://www.factorio.com/) mod (v2.1+) that adds a recursive search
 - **Browse mode** — click any book result to drill into its direct children
 - **Auto-focus** — the search field is focused the moment you open the window, no click needed
 - **Tag search** — blueprints with blueprint tags are indexed and searchable by tag key or value
-- **Lazy rebuilds** — index only rebuilds when needed (on open or manual refresh)
-- **Two-phase warmup** — labels and icons are resolved progressively while the window is open, with visible results prioritized first
+- **Whole library** — indexes your own and the shared game blueprints, including ones not yet transferred into the save
+- **Fresh index** — rebuilds each time you open the window, or on manual refresh
+- **Paged results** — shows 50 results at a time, with a **Show more** button for the rest
 - **Status bar** showing entry count, match count, index state, and last rebuild tick
 - Keyboard-friendly: `Enter` pastes the first result, `Esc` closes the window
 
@@ -68,16 +69,15 @@ scripts/
 
 ## How Indexing Works
 
-On open (or manual refresh), the mod rebuilds its index in two phases to keep lag minimal:
+On open (or manual refresh), the mod walks your own library and the shared game blueprints at 100 records per tick, reading each record's name, description, icon, breadcrumb path, entity count, and tags.
 
-1. **Rebuild** — traverses the entire blueprint library at 100 records per tick, extracting name, description, breadcrumb path, entity count, and tags.
-2. **Warmup** — resolves the actual blueprint label and custom icon for every entry by decoding the blueprint string into a temporary item stack (1 entry per tick). Visible search results are always prioritized first in the warmup queue.
+Records whose contents the game has not transferred into the save yet are *previews*. They are still listed with their name and icon, but have no entity count. Clicking one opens it in the game's blueprint window, because there is nothing to paste yet.
 
-Until warmup reaches an entry, its fallback name (from description or a placeholder) and the default blueprint/book icon are shown. As warmup progresses, rows update in place.
+If a name or icon can't be read directly, a slower warmup decodes the blueprint string into a temporary item stack (1 entry per tick), prioritizing visible results. Rows update in place.
 
 ## Version
 
-**0.1.4**
+**0.1.5**
 
 ## License
 

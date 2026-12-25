@@ -39,13 +39,6 @@ local function ensure_rebuild_started(player, force_rebuild)
   return true
 end
 
-local function should_run_initial_rebuild(player_state)
-  return player_state.index.last_rebuild_tick == nil
-    and player_state.index.entry_count == 0
-    and player_state.index.dirty
-    and not player_state.index.rebuilding
-end
-
 local function handle_entry_action(player, entry)
   if entry.record_type == "blueprint-book" then
     logger.player(player, "ui.open-book", {
@@ -54,6 +47,7 @@ local function handle_entry_action(player, entry)
     local player_state = state.get_player_state(player.index)
     player_state.ui.mode = "browse"
     player_state.ui.browse_path_key = entry.path_key
+    player_state.ui.result_limit = nil
     ui.refresh(player)
     return
   end
@@ -66,6 +60,18 @@ local function handle_entry_action(player, entry)
     player.print({"rbf.select-failed"})
     state.mark_index_dirty(player.index)
     ui.refresh(player)
+    return
+  end
+
+  if record.is_preview then
+    -- The contents are not in this save yet, so there is nothing to paste.
+    -- Open the record in the game's own blueprint window instead.
+    logger.player(player, "action.preview-opened", {
+      path_key = entry.path_key
+    })
+    ui.close(player)
+    local opened = pcall(function() player.opened = record end)
+    player.print({opened and "rbf.preview-opened" or "rbf.preview-unavailable", entry.name})
     return
   end
 
@@ -164,11 +170,8 @@ function M.on_toggle_hotkey(event)
     return
   end
 
-  if should_run_initial_rebuild(player_state) then
-    ensure_rebuild_started(player, false)
-  elseif player_state.index.dirty then
-    ensure_rebuild_started(player, false)
-  end
+  -- Library edits and transfers raise no reliable event, so refresh on every open.
+  ensure_rebuild_started(player, true)
 
   logger.player(player, "ui.toggle-open", {
     source = "hotkey",
@@ -241,6 +244,11 @@ function M.on_gui_click(event)
     return
   end
 
+  if element.name == ui.names.show_more then
+    ui.show_more(player)
+    return
+  end
+
   if element.name == ui.names.layout_toggle then
     local player_state = state.get_player_state(player.index)
     player_state.ui.layout = player_state.ui.layout == "detailed" and "compact" or "detailed"
@@ -258,6 +266,7 @@ function M.on_gui_click(event)
       return
     end
 
+    player_state.ui.result_limit = nil
     local current = util.find_entry(player_state.index.entries, player_state.ui.browse_path_key)
     if current and current.parent_path_key then
       player_state.ui.mode = "browse"
@@ -310,6 +319,7 @@ function M.on_gui_text_changed(event)
   player_state.ui.query = event.element.text
   player_state.ui.mode = "search"
   player_state.ui.browse_path_key = nil
+  player_state.ui.result_limit = nil
 
   ui.refresh(player)
 end

@@ -30,6 +30,7 @@ local function new_player_state()
       query = "",
       mode = "search",
       browse_path_key = nil,
+      result_limit = nil,
       layout = "compact"
     }
   }
@@ -198,6 +199,7 @@ function M.reset_ui(player_index)
   player_state.ui.open = false
   player_state.ui.mode = "search"
   player_state.ui.browse_path_key = nil
+  player_state.ui.result_limit = nil
 end
 
 return M
