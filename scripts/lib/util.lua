@@ -59,8 +59,10 @@ function M.fallback_name_text(record_type)
 end
 
 function M.signal_to_sprite_path(signal)
-  if not signal or not signal.type or not signal.name then return nil end
-  local prefix = signal.type == "virtual" and "virtual-signal" or signal.type
+  if not signal or not signal.name then return nil end
+  -- SignalID.type is optional and defaults to "item"
+  local signal_type = signal.type or "item"
+  local prefix = signal_type == "virtual" and "virtual-signal" or signal_type
   local path = prefix .. "/" .. signal.name
   if not helpers.is_valid_sprite_path(path) then return nil end
   return path

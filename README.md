@@ -1,6 +1,6 @@
 # Recursive Blueprint Finder
 
-A [Factorio](https://www.factorio.com/) mod (v2.0+) that adds a recursive search UI for your blueprint libraries, letting you instantly find any blueprint or book by name, description, tag, or entity count across all nested books.
+A [Factorio](https://www.factorio.com/) mod (v2.1+) that adds a recursive search UI for your blueprint libraries, letting you instantly find any blueprint or book by name, description, tag, or entity count across all nested books.
 
 ## Features
 
@@ -43,8 +43,8 @@ Search for **Recursive Blueprint Finder** in the in-game mod browser or on the [
 
 ## Requirements
 
-- Factorio **2.0** or newer
-- Base mod **≥ 2.0.0**
+- Factorio **2.1** or newer
+- Base mod **≥ 2.1.0**
 
 ## Project Structure
 
@@ -77,7 +77,7 @@ Until warmup reaches an entry, its fallback name (from description or a placehol
 
 ## Version
 
-**0.1.2**
+**0.1.4**
 
 ## License
 

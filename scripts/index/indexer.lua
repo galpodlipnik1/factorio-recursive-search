@@ -43,8 +43,8 @@ local function read_direct_label(record)
 end
 
 local function read_icon_sprite_from_stack(stack)
-  -- LuaItemStack uses get_blueprint_icons(), not .icons
-  local ok, icons = pcall(function() return stack.get_blueprint_icons() end)
+  -- LuaItemStack exposes custom blueprint icons as .preview_icons
+  local ok, icons = pcall(function() return stack.preview_icons end)
   if not ok or not icons or not icons[1] or not icons[1].signal then return nil end
   return util.signal_to_sprite_path(icons[1].signal)
 end
