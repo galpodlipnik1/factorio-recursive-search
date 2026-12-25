@@ -77,7 +77,7 @@ If a name or icon can't be read directly, a slower warmup decodes the blueprint 
 
 ## Version
 
-**0.1.5**
+**0.1.6**
 
 ## License
 

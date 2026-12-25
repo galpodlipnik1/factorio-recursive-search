@@ -94,7 +94,12 @@ local function description_name_fallback(record_type, description)
   end
 
   if #compact > FALLBACK_NAME_MAX then
-    compact = compact:sub(1, FALLBACK_NAME_MAX - 3) .. "..."
+    local cut = FALLBACK_NAME_MAX - 3
+    -- Do not cut through a multi-byte UTF-8 character
+    while cut > 0 and compact:byte(cut + 1) >= 128 and compact:byte(cut + 1) < 192 do
+      cut = cut - 1
+    end
+    compact = compact:sub(1, cut) .. "..."
   end
 
   return compact

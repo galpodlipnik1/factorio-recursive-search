@@ -168,8 +168,12 @@ function M.ensure_player_state(player_index)
     storage.players[player_index] = new_player_state()
   end
 
-  storage.players[player_index] = normalize_player_state(storage.players[player_index])
   return storage.players[player_index]
+end
+
+-- Walks every entry, so call it only when the mod version may have changed.
+function M.migrate_player_state(player_index)
+  normalize_player_state(M.ensure_player_state(player_index))
 end
 
 function M.get_player_state(player_index)

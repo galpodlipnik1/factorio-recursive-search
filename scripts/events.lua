@@ -39,6 +39,11 @@ local function ensure_rebuild_started(player, force_rebuild)
   return true
 end
 
+local function rebuild_and_refresh(player)
+  ensure_rebuild_started(player, true)
+  ui.refresh(player)
+end
+
 local function handle_entry_action(player, entry)
   if entry.record_type == "blueprint-book" then
     logger.player(player, "ui.open-book", {
@@ -58,8 +63,7 @@ local function handle_entry_action(player, entry)
       path_key = entry.path_key
     })
     player.print({"rbf.select-failed"})
-    state.mark_index_dirty(player.index)
-    ui.refresh(player)
+    rebuild_and_refresh(player)
     return
   end
 
@@ -81,8 +85,7 @@ local function handle_entry_action(player, entry)
       path_key = entry.path_key
     })
     player.print({"rbf.select-failed"})
-    state.mark_index_dirty(player.index)
-    ui.refresh(player)
+    rebuild_and_refresh(player)
     return
   end
 
@@ -111,9 +114,10 @@ function M.on_configuration_changed()
   })
 
   for _, player in pairs(game.players) do
-    state.ensure_player_state(player.index)
+    state.migrate_player_state(player.index)
     state.mark_index_dirty(player.index)
-    ui.sync_shortcut(player)
+    -- A window left open by an older version may have a different layout
+    ui.close(player)
   end
 end
 
@@ -147,11 +151,10 @@ function M.on_blueprint_related_change(event)
   end
 
   logger.player(player, "blueprints.changed")
-  state.mark_index_dirty(player.index)
-
-  local player_state = state.get_player_state(player.index)
-  if player_state.ui.open then
-    ui.refresh(player)
+  if state.get_player_state(player.index).ui.open then
+    rebuild_and_refresh(player)
+  else
+    state.mark_index_dirty(player.index)
   end
 end
 
@@ -297,8 +300,7 @@ function M.on_gui_click(event)
       path_key = path_key
     })
     player.print({"rbf.select-failed"})
-    state.mark_index_dirty(player.index)
-    ui.refresh(player)
+    rebuild_and_refresh(player)
     return
   end
 

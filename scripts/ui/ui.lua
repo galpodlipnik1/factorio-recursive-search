@@ -11,6 +11,7 @@ local LEGACY_TOP_BUTTON = "rbf_top_button"
 
 M.names = {
   frame = "rbf_frame",
+  titlebar = "rbf_titlebar",
   toolbar = "rbf_toolbar",
   query = "rbf_query",
   refresh = "rbf_refresh",
@@ -204,6 +205,7 @@ function M.build(player)
 
   local titlebar = frame.add({
     type = "flow",
+    name = M.names.titlebar,
     direction = "horizontal"
   })
   titlebar.drag_target = frame
@@ -338,7 +340,8 @@ function M.refresh(player)
 
   back.visible = player_state.ui.mode == "browse"
 
-  local layout_toggle = frame[M.names.layout_toggle]
+  local titlebar = frame[M.names.titlebar]
+  local layout_toggle = titlebar and titlebar[M.names.layout_toggle]
   if layout_toggle then
     layout_toggle.sprite = player_state.ui.layout == "detailed"
       and "utility/collapse"
