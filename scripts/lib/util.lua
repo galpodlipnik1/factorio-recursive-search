@@ -38,6 +38,19 @@ function M.build_search_text(name, description, breadcrumb, tags)
   return M.normalize(table.concat(parts, " "))
 end
 
+-- Shortens to at most max_bytes without cutting through a UTF-8 character.
+function M.truncate(text, max_bytes)
+  if #text <= max_bytes then
+    return text
+  end
+
+  local cut = max_bytes - 3
+  while cut > 0 and text:byte(cut + 1) >= 128 and text:byte(cut + 1) < 192 do
+    cut = cut - 1
+  end
+  return text:sub(1, cut) .. "..."
+end
+
 function M.copy_array(values)
   local out = {}
   for index = 1, #values do

@@ -13,6 +13,8 @@ local util = require("scripts.lib.util")
 
 local M = {}
 
+local PENDING_PASTE_TICKS = 600
+
 local function get_player(event)
   if not event.player_index then
     return nil
@@ -68,14 +70,22 @@ local function handle_entry_action(player, entry)
   end
 
   if record.is_preview then
-    -- The contents are not in this save yet, so there is nothing to paste.
-    -- Open the record in the game's own blueprint window instead.
+    -- The contents are not in this save yet. Opening the record makes the game
+    -- transfer them; on_tick pastes the blueprint once they have arrived.
     logger.player(player, "action.preview-opened", {
       path_key = entry.path_key
     })
     ui.close(player)
     local opened = pcall(function() player.opened = record end)
-    player.print({opened and "rbf.preview-opened" or "rbf.preview-unavailable", entry.name})
+    if opened then
+      state.get_player_state(player.index).pending_paste = {
+        path = entry.path,
+        name = entry.name,
+        deadline = game.tick + PENDING_PASTE_TICKS
+      }
+    else
+      player.print({"rbf.preview-unavailable", entry.name})
+    end
     return
   end
 
@@ -198,6 +208,27 @@ function M.on_lua_shortcut(event)
   M.on_toggle_hotkey(event)
 end
 
+local function process_pending_paste(player, player_state)
+  local pending = player_state.pending_paste
+  local record = resolver.resolve_record_by_path(player, pending.path)
+
+  if record and record.is_preview and game.tick < pending.deadline then
+    return
+  end
+
+  -- Clear first: closing the window below raises on_gui_closed
+  player_state.pending_paste = nil
+  if not record or record.is_preview then
+    player.print({"rbf.preview-unavailable", pending.name})
+    return
+  end
+
+  player.opened = nil
+  if not placement.place_record(player, record) then
+    player.print({"rbf.select-failed"})
+  end
+end
+
 function M.on_tick()
   if not storage.players then
     return
@@ -206,6 +237,10 @@ function M.on_tick()
   for player_index, player_state in pairs(storage.players) do
     local player = game.get_player(player_index)
     if player and player.valid then
+      if player_state.pending_paste then
+        process_pending_paste(player, player_state)
+      end
+
       if player_state.index.rebuilding then
         local was_rebuilding = true
         indexer.process_rebuild_batch(player)
@@ -359,6 +394,9 @@ function M.on_gui_closed(event)
   if not player then
     return
   end
+
+  -- Closing the blueprint window before the transfer ends cancels the paste
+  state.get_player_state(player.index).pending_paste = nil
 
   if event.element and event.element.valid and event.element.name == ui.names.frame then
     logger.player(player, "ui.closed")

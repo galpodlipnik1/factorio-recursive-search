@@ -71,13 +71,13 @@ scripts/
 
 On open (or manual refresh), the mod walks your own library and the shared game blueprints at 100 records per tick, reading each record's name, description, icon, breadcrumb path, entity count, and tags.
 
-Records whose contents the game has not transferred into the save yet are *previews*. They are still listed with their name and icon, but have no entity count. Clicking one opens it in the game's blueprint window, because there is nothing to paste yet.
+Records whose contents the game has not transferred into the save yet are *previews*. They are still listed with their name and icon, but have no entity count. Clicking one opens it in the game's blueprint window, which makes the game transfer it, and the mod then pastes it. Close that window to cancel.
 
 If a name or icon can't be read directly, a slower warmup decodes the blueprint string into a temporary item stack (1 entry per tick), prioritizing visible results. Rows update in place.
 
 ## Version
 
-**0.1.6**
+**0.1.7**
 
 ## License
 

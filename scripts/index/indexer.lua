@@ -88,21 +88,12 @@ local function read_entity_count(record)
 end
 
 local function description_name_fallback(record_type, description)
-  local compact = util.trim(description):gsub("[%r%n]+", " ")
+  local compact = util.trim(description):gsub("[\r\n]+", " ")
   if compact == "" then
     return util.fallback_name_text(record_type)
   end
 
-  if #compact > FALLBACK_NAME_MAX then
-    local cut = FALLBACK_NAME_MAX - 3
-    -- Do not cut through a multi-byte UTF-8 character
-    while cut > 0 and compact:byte(cut + 1) >= 128 and compact:byte(cut + 1) < 192 do
-      cut = cut - 1
-    end
-    compact = compact:sub(1, cut) .. "..."
-  end
-
-  return compact
+  return util.truncate(compact, FALLBACK_NAME_MAX)
 end
 
 local function create_temp_stack_from_record(record)

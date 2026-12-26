@@ -5,6 +5,7 @@ local indexer = require("scripts.index.indexer")
 local state = require("scripts.index.state")
 local search = require("scripts.index.search")
 local util = require("scripts.lib.util")
+local resolver = require("scripts.lib.resolver")
 
 local M = {}
 local LEGACY_TOP_BUTTON = "rbf_top_button"
@@ -27,6 +28,8 @@ M.shortcut_name = "rbf-shortcut"
 
 local RESULTS_PAGE_SIZE = 50
 local MIN_QUERY_LENGTH = 2
+local DETAIL_WIDTH = 780
+local DESCRIPTION_MAX = 300
 
 local function get_frame(player)
   return player.gui.screen[M.names.frame]
@@ -122,46 +125,48 @@ local function entity_count_suffix(entry)
   return " (" .. tostring(entry.entity_count) .. ")"
 end
 
-local function add_compact_row(scroll_pane, player_state, entry)
-  local action = entry.record_type == "blueprint-book" and "open-book" or "place-blueprint"
-  local type_label = entry.record_type == "blueprint-book" and "[Book]" or "[Blueprint]"
-  local icon_tag = "[img=" .. entry_icon_sprite(entry) .. "]"
-  local text = icon_tag .. " " .. entry_display_name(entry)
-      .. entity_count_suffix(entry) .. "  " .. type_label
-      .. "   " .. entry_breadcrumb(player_state, entry)
+local function add_entry_button(scroll_pane, entry, suffix)
+  local is_book = entry.record_type == "blueprint-book"
+  local type_label = is_book and "[Book]" or "[Blueprint]"
+  if entry.path[1] == resolver.GAME_ROOT then
+    type_label = type_label .. " [Shared]"
+  end
 
   local btn = scroll_pane.add({
     type = "button",
-    caption = text,
-    tags = { action = action, path_key = entry.path_key }
+    caption = "[img=" .. entry_icon_sprite(entry) .. "] " .. entry_display_name(entry)
+      .. entity_count_suffix(entry) .. "  " .. type_label .. suffix,
+    tags = { action = is_book and "open-book" or "place-blueprint", path_key = entry.path_key }
   })
   btn.style.horizontally_stretchable = true
   btn.style.horizontal_align = "left"
-  btn.style.font = "default-small"
   btn.style.top_padding = 0
   btn.style.bottom_padding = 0
   btn.style.left_padding = 8
   btn.style.right_padding = 8
+  return btn
+end
+
+local function add_compact_row(scroll_pane, player_state, entry)
+  local btn = add_entry_button(scroll_pane, entry, "   " .. entry_breadcrumb(player_state, entry))
+  btn.style.font = "default-small"
   btn.style.height = 24
 end
 
-local function add_detailed_row(scroll_pane, player_state, entry)
-  local action = entry.record_type == "blueprint-book" and "open-book" or "place-blueprint"
-  local type_label = entry.record_type == "blueprint-book" and "[Book]" or "[Blueprint]"
-  local icon_tag = "[img=" .. entry_icon_sprite(entry) .. "]"
-  local text = icon_tag .. " " .. entry_display_name(entry)
-      .. entity_count_suffix(entry) .. "  " .. type_label
-      .. "\n    " .. entry_breadcrumb(player_state, entry)
-  if entry.description ~= "" then
-    text = text .. "\n    " .. entry.description
-  end
+-- Button captions stay on one line, so the details go in wrapping labels below.
+local function add_detail_label(scroll_pane, text)
+  local label = scroll_pane.add({ type = "label", caption = text })
+  label.style.single_line = false
+  label.style.maximal_width = DETAIL_WIDTH
+  label.style.left_padding = 12
+end
 
-  scroll_pane.add({
-    type = "button",
-    style = "rbf_multiline_button",
-    caption = text,
-    tags = { action = action, path_key = entry.path_key }
-  })
+local function add_detailed_row(scroll_pane, player_state, entry)
+  add_entry_button(scroll_pane, entry, "")
+  add_detail_label(scroll_pane, entry_breadcrumb(player_state, entry))
+  if entry.description ~= "" then
+    add_detail_label(scroll_pane, util.truncate(entry.description, DESCRIPTION_MAX))
+  end
 end
 
 local function add_result_row(scroll_pane, player_state, entry)
@@ -225,13 +230,15 @@ function M.build(player)
   spacer.style.height = 24
   spacer.drag_target = frame
 
-  titlebar.add({
+  -- This icon is black, so it needs a light button to be visible
+  local refresh = titlebar.add({
     type = "sprite-button",
     name = M.names.refresh,
     sprite = "utility/refresh",
-    style = "frame_action_button",
+    style = "tool_button",
     tooltip = {"rbf.refresh"}
   })
+  refresh.style.size = 24
 
   titlebar.add({
     type = "sprite-button",
@@ -268,7 +275,7 @@ function M.build(player)
     name = M.names.query,
     text = ""
   })
-  query.style.horizontally_stretchable = true
+  query.style.width = 500
 
   frame.add({
     type = "label",
