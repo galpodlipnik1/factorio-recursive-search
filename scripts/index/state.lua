@@ -30,6 +30,7 @@ local function new_player_state()
       query = "",
       mode = "search",
       browse_path_key = nil,
+      result_limit = nil,
       layout = "compact"
     }
   }
@@ -167,8 +168,12 @@ function M.ensure_player_state(player_index)
     storage.players[player_index] = new_player_state()
   end
 
-  storage.players[player_index] = normalize_player_state(storage.players[player_index])
   return storage.players[player_index]
+end
+
+-- Walks every entry, so call it only when the mod version may have changed.
+function M.migrate_player_state(player_index)
+  normalize_player_state(M.ensure_player_state(player_index))
 end
 
 function M.get_player_state(player_index)
@@ -198,6 +203,7 @@ function M.reset_ui(player_index)
   player_state.ui.open = false
   player_state.ui.mode = "search"
   player_state.ui.browse_path_key = nil
+  player_state.ui.result_limit = nil
 end
 
 return M

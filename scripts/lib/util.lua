@@ -38,6 +38,19 @@ function M.build_search_text(name, description, breadcrumb, tags)
   return M.normalize(table.concat(parts, " "))
 end
 
+-- Shortens to at most max_bytes without cutting through a UTF-8 character.
+function M.truncate(text, max_bytes)
+  if #text <= max_bytes then
+    return text
+  end
+
+  local cut = max_bytes - 3
+  while cut > 0 and text:byte(cut + 1) >= 128 and text:byte(cut + 1) < 192 do
+    cut = cut - 1
+  end
+  return text:sub(1, cut) .. "..."
+end
+
 function M.copy_array(values)
   local out = {}
   for index = 1, #values do
@@ -59,8 +72,10 @@ function M.fallback_name_text(record_type)
 end
 
 function M.signal_to_sprite_path(signal)
-  if not signal or not signal.type or not signal.name then return nil end
-  local prefix = signal.type == "virtual" and "virtual-signal" or signal.type
+  if not signal or not signal.name then return nil end
+  -- SignalID.type is optional and defaults to "item"
+  local signal_type = signal.type or "item"
+  local prefix = signal_type == "virtual" and "virtual-signal" or signal_type
   local path = prefix .. "/" .. signal.name
   if not helpers.is_valid_sprite_path(path) then return nil end
   return path

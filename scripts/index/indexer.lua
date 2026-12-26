@@ -13,11 +13,25 @@ local LABEL_BATCH_SIZE = 1
 local PRIORITY_LIMIT = 30
 local FALLBACK_NAME_MAX = 48
 
-local function is_readable_record(record)
+-- Library records stay previews until the game has transferred their contents.
+-- Previews still have a label and icons, so they are indexed too.
+local function is_indexable_record(record)
   return record
     and record.valid
-    and not record.is_preview
     and (record.type == "blueprint" or record.type == "blueprint-book")
+end
+
+-- Only fully transferred records can be exported or have entities read.
+local function is_readable_record(record)
+  return is_indexable_record(record) and not record.is_preview
+end
+
+local function safe_read(record, key)
+  local ok, value = pcall(function() return record[key] end)
+  if ok then
+    return value, true
+  end
+  return nil, false
 end
 
 local function safe_destroy_inventory(inventory)
@@ -43,10 +57,19 @@ local function read_direct_label(record)
 end
 
 local function read_icon_sprite_from_stack(stack)
-  -- LuaItemStack uses get_blueprint_icons(), not .icons
-  local ok, icons = pcall(function() return stack.get_blueprint_icons() end)
+  -- LuaItemStack exposes custom blueprint icons as .preview_icons
+  local ok, icons = pcall(function() return stack.preview_icons end)
   if not ok or not icons or not icons[1] or not icons[1].signal then return nil end
   return util.signal_to_sprite_path(icons[1].signal)
+end
+
+-- Returns a sprite path, false when there is no custom icon, or nil when the
+-- icons could not be read and need the slower warmup.
+local function read_direct_icon(record)
+  local icons, ok = safe_read(record, "preview_icons")
+  if not ok then return nil end
+  local signal = icons and icons[1] and icons[1].signal
+  return util.signal_to_sprite_path(signal) or false
 end
 
 local function read_tags(record)
@@ -56,22 +79,21 @@ local function read_tags(record)
 end
 
 local function read_entity_count(record)
-  if record.type ~= "blueprint" then return 0 end
+  if record.type ~= "blueprint" or record.is_preview then return 0 end
+  -- Cheaper than copying every entity, when available
+  local count_ok, count = pcall(function() return record.get_blueprint_entity_count() end)
+  if count_ok and type(count) == "number" then return count end
   local ok, entities = pcall(function() return record.get_blueprint_entities() end)
   return (ok and type(entities) == "table") and #entities or 0
 end
 
 local function description_name_fallback(record_type, description)
-  local compact = util.trim(description):gsub("[%r%n]+", " ")
+  local compact = util.trim(description):gsub("[\r\n]+", " ")
   if compact == "" then
     return util.fallback_name_text(record_type)
   end
 
-  if #compact > FALLBACK_NAME_MAX then
-    compact = compact:sub(1, FALLBACK_NAME_MAX - 3) .. "..."
-  end
-
-  return compact
+  return util.truncate(compact, FALLBACK_NAME_MAX)
 end
 
 local function create_temp_stack_from_record(record)
@@ -193,36 +215,34 @@ local function clear_label_job(index_state)
   index_state.labels_remaining = 0
 end
 
-local function queue_root_tasks(player)
-  local tasks = {}
-  local blueprints = player.blueprints
-
-  if not blueprints then
-    return tasks
-  end
-
-  for slot, record in pairs(blueprints) do
-    if is_readable_record(record) then
+local function queue_library(tasks, blueprints, root)
+  for slot, record in pairs(blueprints or {}) do
+    if is_indexable_record(record) then
       tasks[#tasks + 1] = {
-        path = { slot },
+        path = root and { root, slot } or { slot },
         breadcrumbs = {},
         parent_path_key = nil
       }
-    elseif record and record.valid and (record.type == "blueprint" or record.type == "blueprint-book") then
-      logger.player(player, "index.root-record-skipped", {
-        is_preview = record.is_preview,
-        record_type = record.type,
-        slot = slot
-      })
     end
   end
+end
 
+local function queue_root_tasks(player)
+  local tasks = {}
+  queue_library(tasks, player.blueprints, nil)
+  queue_library(tasks, game.blueprints, resolver.GAME_ROOT)
   return tasks
 end
 
 local function append_entry(index_state, task, record)
-  local description = util.trim(record.blueprint_description)
+  local is_preview = record.is_preview
+  local description = util.trim((safe_read(record, "blueprint_description")))
   local direct_name = read_direct_label(record)
+  local _, label_readable = safe_read(record, "label")
+  local icon_sprite = read_direct_icon(record)
+  if is_preview and icon_sprite == nil then
+    icon_sprite = false
+  end
   local name = direct_name ~= "" and direct_name or description_name_fallback(record.type, description)
   local breadcrumbs = util.copy_array(task.breadcrumbs)
   breadcrumbs[#breadcrumbs + 1] = name
@@ -243,9 +263,9 @@ local function append_entry(index_state, task, record)
     search_description = util.normalize(description),
     search_breadcrumb = util.normalize(table.concat(breadcrumbs, " / ")),
     search_text = build_search_text(name, description, table.concat(breadcrumbs, " / "), tags),
-    label_resolved = direct_name ~= "",
+    label_resolved = label_readable or is_preview,
     child_path_keys = {},
-    icon_sprite = nil,
+    icon_sprite = icon_sprite,
     entity_count = entity_count,
     tags = tags
   }
@@ -260,12 +280,13 @@ local function append_entry(index_state, task, record)
     end
   end
 
-  if record.type ~= "blueprint-book" or not record.contents then
+  local contents = record.type == "blueprint-book" and safe_read(record, "contents")
+  if not contents then
     return
   end
 
-  for slot, child in pairs(record.contents) do
-    if is_readable_record(child) then
+  for slot, child in pairs(contents) do
+    if is_indexable_record(child) then
       local child_path = util.copy_array(task.path)
       child_path[#child_path + 1] = slot
 
@@ -274,13 +295,6 @@ local function append_entry(index_state, task, record)
         breadcrumbs = breadcrumbs,
         parent_path_key = path_key
       }
-    elseif child and child.valid and (child.type == "blueprint" or child.type == "blueprint-book") then
-      logger.info("index.child-record-skipped", {
-        is_preview = child.is_preview,
-        parent_path_key = path_key,
-        record_type = child.type,
-        slot = slot
-      })
     end
   end
 end
@@ -441,14 +455,8 @@ function M.process_rebuild_batch(player, max_records)
     processed = processed + 1
 
     local record = resolver.resolve_record_by_path(player, task.path)
-    if is_readable_record(record) then
+    if is_indexable_record(record) then
       append_entry(index_state, task, record)
-    elseif record and record.valid and (record.type == "blueprint" or record.type == "blueprint-book") then
-      logger.player(player, "index.task-record-skipped", {
-        is_preview = record.is_preview,
-        path_key = util.path_key(task.path),
-        record_type = record.type
-      })
     end
   end
 

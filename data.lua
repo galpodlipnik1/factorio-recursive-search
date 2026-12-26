@@ -1,24 +1,12 @@
 ---@diagnostic disable: undefined-global
 
-data.raw["gui-style"]["default"]["rbf_multiline_button"] = {
-  type = "button_style",
-  parent = "button",
-  single_line = false,
-  horizontally_stretchable = "on",
-  horizontal_align = "left",
-  font = "default",
-  top_padding = 6,
-  bottom_padding = 6,
-  left_padding = 10,
-  right_padding = 10,
-}
-
 data:extend({
   {
     type = "custom-input",
     name = "rbf-toggle",
     key_sequence = "CONTROL + SHIFT + F",
-    consuming = "none"
+    -- The game also binds this key to its prototype explorer
+    consuming = "game-only"
   },
   {
     type = "shortcut",

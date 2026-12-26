@@ -13,6 +13,8 @@ local util = require("scripts.lib.util")
 
 local M = {}
 
+local PENDING_PASTE_TICKS = 600
+
 local function get_player(event)
   if not event.player_index then
     return nil
@@ -39,11 +41,9 @@ local function ensure_rebuild_started(player, force_rebuild)
   return true
 end
 
-local function should_run_initial_rebuild(player_state)
-  return player_state.index.last_rebuild_tick == nil
-    and player_state.index.entry_count == 0
-    and player_state.index.dirty
-    and not player_state.index.rebuilding
+local function rebuild_and_refresh(player)
+  ensure_rebuild_started(player, true)
+  ui.refresh(player)
 end
 
 local function handle_entry_action(player, entry)
@@ -54,6 +54,7 @@ local function handle_entry_action(player, entry)
     local player_state = state.get_player_state(player.index)
     player_state.ui.mode = "browse"
     player_state.ui.browse_path_key = entry.path_key
+    player_state.ui.result_limit = nil
     ui.refresh(player)
     return
   end
@@ -64,8 +65,27 @@ local function handle_entry_action(player, entry)
       path_key = entry.path_key
     })
     player.print({"rbf.select-failed"})
-    state.mark_index_dirty(player.index)
-    ui.refresh(player)
+    rebuild_and_refresh(player)
+    return
+  end
+
+  if record.is_preview then
+    -- The contents are not in this save yet. Opening the record makes the game
+    -- transfer them; on_tick pastes the blueprint once they have arrived.
+    logger.player(player, "action.preview-opened", {
+      path_key = entry.path_key
+    })
+    ui.close(player)
+    local opened = pcall(function() player.opened = record end)
+    if opened then
+      state.get_player_state(player.index).pending_paste = {
+        path = entry.path,
+        name = entry.name,
+        deadline = game.tick + PENDING_PASTE_TICKS
+      }
+    else
+      player.print({"rbf.preview-unavailable", entry.name})
+    end
     return
   end
 
@@ -75,8 +95,7 @@ local function handle_entry_action(player, entry)
       path_key = entry.path_key
     })
     player.print({"rbf.select-failed"})
-    state.mark_index_dirty(player.index)
-    ui.refresh(player)
+    rebuild_and_refresh(player)
     return
   end
 
@@ -105,9 +124,10 @@ function M.on_configuration_changed()
   })
 
   for _, player in pairs(game.players) do
-    state.ensure_player_state(player.index)
+    state.migrate_player_state(player.index)
     state.mark_index_dirty(player.index)
-    ui.sync_shortcut(player)
+    -- A window left open by an older version may have a different layout
+    ui.close(player)
   end
 end
 
@@ -141,11 +161,10 @@ function M.on_blueprint_related_change(event)
   end
 
   logger.player(player, "blueprints.changed")
-  state.mark_index_dirty(player.index)
-
-  local player_state = state.get_player_state(player.index)
-  if player_state.ui.open then
-    ui.refresh(player)
+  if state.get_player_state(player.index).ui.open then
+    rebuild_and_refresh(player)
+  else
+    state.mark_index_dirty(player.index)
   end
 end
 
@@ -164,11 +183,8 @@ function M.on_toggle_hotkey(event)
     return
   end
 
-  if should_run_initial_rebuild(player_state) then
-    ensure_rebuild_started(player, false)
-  elseif player_state.index.dirty then
-    ensure_rebuild_started(player, false)
-  end
+  -- Library edits and transfers raise no reliable event, so refresh on every open.
+  ensure_rebuild_started(player, true)
 
   logger.player(player, "ui.toggle-open", {
     source = "hotkey",
@@ -192,6 +208,27 @@ function M.on_lua_shortcut(event)
   M.on_toggle_hotkey(event)
 end
 
+local function process_pending_paste(player, player_state)
+  local pending = player_state.pending_paste
+  local record = resolver.resolve_record_by_path(player, pending.path)
+
+  if record and record.is_preview and game.tick < pending.deadline then
+    return
+  end
+
+  -- Clear first: closing the window below raises on_gui_closed
+  player_state.pending_paste = nil
+  if not record or record.is_preview then
+    player.print({"rbf.preview-unavailable", pending.name})
+    return
+  end
+
+  player.opened = nil
+  if not placement.place_record(player, record) then
+    player.print({"rbf.select-failed"})
+  end
+end
+
 function M.on_tick()
   if not storage.players then
     return
@@ -200,6 +237,10 @@ function M.on_tick()
   for player_index, player_state in pairs(storage.players) do
     local player = game.get_player(player_index)
     if player and player.valid then
+      if player_state.pending_paste then
+        process_pending_paste(player, player_state)
+      end
+
       if player_state.index.rebuilding then
         local was_rebuilding = true
         indexer.process_rebuild_batch(player)
@@ -241,6 +282,11 @@ function M.on_gui_click(event)
     return
   end
 
+  if element.name == ui.names.show_more then
+    ui.show_more(player)
+    return
+  end
+
   if element.name == ui.names.layout_toggle then
     local player_state = state.get_player_state(player.index)
     player_state.ui.layout = player_state.ui.layout == "detailed" and "compact" or "detailed"
@@ -258,6 +304,7 @@ function M.on_gui_click(event)
       return
     end
 
+    player_state.ui.result_limit = nil
     local current = util.find_entry(player_state.index.entries, player_state.ui.browse_path_key)
     if current and current.parent_path_key then
       player_state.ui.mode = "browse"
@@ -288,8 +335,7 @@ function M.on_gui_click(event)
       path_key = path_key
     })
     player.print({"rbf.select-failed"})
-    state.mark_index_dirty(player.index)
-    ui.refresh(player)
+    rebuild_and_refresh(player)
     return
   end
 
@@ -310,6 +356,7 @@ function M.on_gui_text_changed(event)
   player_state.ui.query = event.element.text
   player_state.ui.mode = "search"
   player_state.ui.browse_path_key = nil
+  player_state.ui.result_limit = nil
 
   ui.refresh(player)
 end
@@ -347,6 +394,9 @@ function M.on_gui_closed(event)
   if not player then
     return
   end
+
+  -- Closing the blueprint window before the transfer ends cancels the paste
+  state.get_player_state(player.index).pending_paste = nil
 
   if event.element and event.element.valid and event.element.name == ui.names.frame then
     logger.player(player, "ui.closed")
